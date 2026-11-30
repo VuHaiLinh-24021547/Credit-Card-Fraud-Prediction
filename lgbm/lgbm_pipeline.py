@@ -172,10 +172,10 @@ def evaluate_predictions(
 
 
 def get_default_lgbm_params(seed: int = SEED) -> dict[str, Any]:
-    """Return clean baseline LightGBM hyperparameters for binary fraud detection."""
+    """Return clean baseline LightGBM hyperparameters for binary fraud detection (ROC-AUC primary)."""
     return {
         "objective": "binary",
-        "metric": "average_precision",
+        "metric": "auc",
         "boosting_type": "gbdt",
         "learning_rate": 0.05,
         "n_estimators": 2000,
@@ -301,7 +301,7 @@ def run_lgbm_cv(
                 X_tr,
                 y_tr,
                 eval_set=[(X_va, y_va)],
-                eval_metric="average_precision",
+                eval_metric="auc",
                 categorical_feature=cat_cols if cat_cols else "auto",
                 callbacks=callbacks,
             )

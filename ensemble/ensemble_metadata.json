@@ -1,0 +1,49 @@
+{
+  "primary_metric": "roc_auc",
+  "winning_strategy": "rank",
+  "w_lgbm": 0.9838,
+  "w_nn": 0.0162,
+  "lgbm_oof_roc_auc": 0.9473076117676924,
+  "nn_oof_roc_auc": 0.9420348018957614,
+  "ensemble_oof_roc_auc": 0.9473096436004089,
+  "delta_roc_auc_vs_lgbm": 2.0318327165202987e-06,
+  "nested_oof_roc_auc": 0.9472989324306418,
+  "ensemble_oof_auprc": 0.5145889846619903,
+  "pearson_corr_oof": 0.9061254461038001,
+  "spearman_corr_oof": 0.9319156763835413,
+  "strategy_comparison": [
+    {
+      "strategy": "rank",
+      "best_w_lgbm": 0.9838,
+      "best_w_nn": 0.0162,
+      "oof_roc_auc": 0.9473096477643826,
+      "delta_vs_lgbm": 2.0359966902416815e-06,
+      "delta_vs_nn": 0.0052748458686212585,
+      "nested_oof_roc_auc": 0.9472989324306418,
+      "nested_w_mean": 0.9820133829457334,
+      "nested_w_std": 0.014593898445154303
+    },
+    {
+      "strategy": "logit",
+      "best_w_lgbm": 0.9896,
+      "best_w_nn": 0.0104,
+      "oof_roc_auc": 0.9473085799226507,
+      "delta_vs_lgbm": 9.68154958314038e-07,
+      "delta_vs_nn": 0.005273778026889331,
+      "nested_oof_roc_auc": 0.947289783372499,
+      "nested_w_mean": 0.9840776274486546,
+      "nested_w_std": 0.014176732763183044
+    },
+    {
+      "strategy": "probability",
+      "best_w_lgbm": 0.987,
+      "best_w_nn": 0.013,
+      "oof_roc_auc": 0.947307658503636,
+      "delta_vs_lgbm": 4.673594355963928e-08,
+      "delta_vs_nn": 0.0052728566078745764,
+      "nested_oof_roc_auc": 0.9472881534564673,
+      "nested_w_mean": 0.9782461511457127,
+      "nested_w_std": 0.030313288903814007
+    }
+  ]
+}

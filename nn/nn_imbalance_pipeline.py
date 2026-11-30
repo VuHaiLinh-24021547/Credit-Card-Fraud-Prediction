@@ -194,11 +194,16 @@ def train_mlp_fold(
     X_va_t = torch.from_numpy(X_va).to(device)
 
     n_train = X_tr_t.shape[0]
-    best_auprc = -1.0
+    best_roc_auc = -1.0
     best_epoch = 0
     best_state = copy.deepcopy(model.state_dict())
     no_improve = 0
-    history: dict[str, Any] = {"train_loss": [], "val_auprc": [], "effective_pos_weight": eff_pw}
+    history: dict[str, Any] = {
+        "train_loss": [],
+        "val_roc_auc": [],
+        "val_auprc": [],
+        "effective_pos_weight": eff_pw,
+    }
 
     for epoch in range(1, max_epochs + 1):
         model.train()
@@ -224,14 +229,16 @@ def train_mlp_fold(
 
         avg_loss = epoch_loss / max(seen, 1)
         val_probs = predict_proba_tensor(model, X_va_t)
+        val_roc_auc = float(roc_auc_score(y_va, val_probs))
         val_auprc = evaluate_auprc(y_va, val_probs)
-        scheduler.step(val_auprc)
+        scheduler.step(val_roc_auc)
 
         history["train_loss"].append(avg_loss)
+        history["val_roc_auc"].append(val_roc_auc)
         history["val_auprc"].append(val_auprc)
 
-        if val_auprc > best_auprc + 1e-6:
-            best_auprc = val_auprc
+        if val_roc_auc > best_roc_auc + 1e-6:
+            best_roc_auc = val_roc_auc
             best_epoch = epoch
             best_state = copy.deepcopy(model.state_dict())
             no_improve = 0
@@ -242,7 +249,7 @@ def train_mlp_fold(
             cur_lr = optimizer.param_groups[0]["lr"]
             print(
                 f"  Epoch {epoch:02d}/{max_epochs} | loss={avg_loss:.5f} "
-                f"| val_auprc={val_auprc:.5f} | lr={cur_lr:.2e}"
+                f"| val_roc_auc={val_roc_auc:.5f} | val_auprc={val_auprc:.5f} | lr={cur_lr:.2e}"
             )
 
         if no_improve >= patience:
@@ -251,7 +258,7 @@ def train_mlp_fold(
     model.load_state_dict(best_state)
     val_probs = predict_proba_tensor(model, X_va_t)
     history["best_epoch"] = best_epoch
-    return val_probs, float(best_auprc), history
+    return val_probs, float(best_roc_auc), history
 
 
 def evaluate_binary_metrics(y_true: np.ndarray, y_proba: np.ndarray) -> dict[str, Any]:

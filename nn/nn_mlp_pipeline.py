@@ -1,13 +1,21 @@
-"""Shared PyTorch MLP architecture training and 5-fold bagged inference pipeline for Member 3."""
+"""Shared PyTorch MLP architecture training and 5-fold bagged inference pipeline (ROC-AUC primary)."""
 
 import copy
+import os
+import sys
 from typing import Any
 
 import numpy as np
 import torch
+from sklearn.metrics import roc_auc_score
 
-from nn_data_pipeline import N_SPLITS, evaluate_auprc, iter_nn_folds
-from nn_imbalance_pipeline import (
+NN_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.abspath(os.path.join(NN_DIR, ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from data_pipeline.nn_data_pipeline import N_SPLITS, evaluate_auprc, iter_nn_folds
+from nn.nn_imbalance_pipeline import (
     FraudMLP,
     evaluate_binary_metrics,
     make_loss,
@@ -27,7 +35,7 @@ def train_mlp_fold_with_test(
     clip_val: float = 20.0,
     verbose: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, float, dict[str, Any]]:
-    """Train FraudMLP on one fold with outlier clipping, LR scheduling, and AUPRC early stopping."""
+    """Train FraudMLP on one fold with outlier clipping, LR scheduling, and ROC-AUC early stopping."""
     set_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -75,11 +83,11 @@ def train_mlp_fold_with_test(
     X_te_t = torch.from_numpy(X_te).to(device)
 
     n_train = X_tr_t.shape[0]
-    best_auprc = -1.0
+    best_roc_auc = -1.0
     best_epoch = 0
     best_state = copy.deepcopy(model.state_dict())
     no_improve = 0
-    history: dict[str, Any] = {"train_loss": [], "val_auprc": []}
+    history: dict[str, Any] = {"train_loss": [], "val_roc_auc": [], "val_auprc": []}
 
     for epoch in range(1, max_epochs + 1):
         model.train()
@@ -105,18 +113,20 @@ def train_mlp_fold_with_test(
 
         avg_loss = epoch_loss / max(seen, 1)
         val_probs = predict_proba_tensor(model, X_va_t)
+        val_roc_auc = float(roc_auc_score(y_va, val_probs))
         val_auprc = evaluate_auprc(y_va, val_probs)
 
         if scheduler_type == "cosine":
             scheduler.step()
         else:
-            scheduler.step(val_auprc)
+            scheduler.step(val_roc_auc)
 
         history["train_loss"].append(avg_loss)
+        history["val_roc_auc"].append(val_roc_auc)
         history["val_auprc"].append(val_auprc)
 
-        if val_auprc > best_auprc + 1e-6:
-            best_auprc = val_auprc
+        if val_roc_auc > best_roc_auc + 1e-6:
+            best_roc_auc = val_roc_auc
             best_epoch = epoch
             best_state = copy.deepcopy(model.state_dict())
             no_improve = 0
@@ -127,7 +137,7 @@ def train_mlp_fold_with_test(
             cur_lr = optimizer.param_groups[0]["lr"]
             print(
                 f"  Epoch {epoch:02d}/{max_epochs} | loss={avg_loss:.5f} "
-                f"| val_auprc={val_auprc:.5f} | lr={cur_lr:.2e}"
+                f"| val_roc_auc={val_roc_auc:.5f} | val_auprc={val_auprc:.5f} | lr={cur_lr:.2e}"
             )
 
         if no_improve >= patience:
@@ -137,7 +147,7 @@ def train_mlp_fold_with_test(
     val_probs = predict_proba_tensor(model, X_va_t)
     test_probs = predict_proba_tensor(model, X_te_t)
     history["best_epoch"] = best_epoch
-    return val_probs, test_probs, float(best_auprc), history
+    return val_probs, test_probs, float(best_roc_auc), history
 
 
 def run_bagged_mlp_cv(
@@ -154,7 +164,7 @@ def run_bagged_mlp_cv(
     """Run 5-fold stratified CV with multi-seed bagging and return aligned OOF and test predictions."""
     oof_seeds: np.ndarray | None = None
     test_seeds: np.ndarray | None = None
-    seed_fold_auprcs: dict[int, list[float]] = {int(s): [] for s in seeds}
+    seed_fold_roc_aucs: dict[int, list[float]] = {int(s): [] for s in seeds}
     best_epochs: dict[int, list[int]] = {int(s): [] for s in seeds}
 
     for fold_k, fold_data in iter_nn_folds(train_folds_path, test_path):
@@ -166,7 +176,7 @@ def run_bagged_mlp_cv(
             test_seeds = np.zeros((len(seeds), n_test), dtype=np.float64)
 
         for s_idx, seed in enumerate(seeds):
-            val_p, test_p, best_ap, hist = train_mlp_fold_with_test(
+            val_p, test_p, best_roc, hist = train_mlp_fold_with_test(
                 fold_data=fold_data,
                 loss_cfg=loss_cfg,
                 arch_cfg=arch_cfg,
@@ -179,10 +189,10 @@ def run_bagged_mlp_cv(
             )
             oof_seeds[s_idx, val_ids] = val_p
             test_seeds[s_idx] += test_p / N_SPLITS
-            seed_fold_auprcs[int(seed)].append(best_ap)
+            seed_fold_roc_aucs[int(seed)].append(best_roc)
             best_epochs[int(seed)].append(int(hist["best_epoch"]))
             print(
-                f"  Fold {fold_k} | Seed {seed} | val_auprc={best_ap:.5f} "
+                f"  Fold {fold_k} | Seed {seed} | val_roc_auc={best_roc:.5f} "
                 f"(best_epoch={hist['best_epoch']})"
             )
 
@@ -194,6 +204,6 @@ def run_bagged_mlp_cv(
         "oof_nn": oof_nn,
         "test_nn": test_nn,
         "oof_seeds": oof_seeds,
-        "seed_fold_auprcs": seed_fold_auprcs,
+        "seed_fold_roc_aucs": seed_fold_roc_aucs,
         "best_epochs": best_epochs,
     }
