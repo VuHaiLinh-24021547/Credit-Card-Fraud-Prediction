@@ -6,3 +6,5 @@ project_overview.md
 .ipynb_checkpoints/
 .vscode
 *.joblib
+data_pipeline/eda_figures
+data_pipeline/*.md

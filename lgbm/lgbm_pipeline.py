@@ -146,8 +146,8 @@ def evaluate_predictions(
 
     if verbose:
         print("=" * 56)
-        print(f"OOF AUPRC (Primary) : {auprc:.6f}")
-        print(f"OOF ROC-AUC         : {roc_auc:.6f}")
+        print(f"OOF ROC-AUC (Primary): {roc_auc:.6f}")
+        print(f"OOF AUPRC           : {auprc:.6f}")
         print(f"F1 @ 0.50           : {f1_at_05:.6f}")
         print(
             f"Best F1             : {best_f1:.6f} @ threshold={best_threshold:.4f} "
@@ -268,6 +268,7 @@ def run_lgbm_cv(
     oof_preds = np.zeros(len(train_df), dtype=np.float64)
     test_preds = np.zeros(len(test_df), dtype=np.float64) if test_df is not None else None
 
+    fold_roc_aucs: list[float] = []
     fold_auprcs: list[float] = []
     best_iterations: list[int] = []
     gain_importances = np.zeros(len(feature_cols), dtype=np.float64)
@@ -320,23 +321,27 @@ def run_lgbm_cv(
         if test_preds is not None and fold_test_preds is not None:
             test_preds += fold_test_preds / N_SPLITS
 
+        fold_roc_auc = float(roc_auc_score(y_va, fold_val_preds))
+        fold_roc_aucs.append(fold_roc_auc)
         fold_auprc = evaluate_auprc(y_va, fold_val_preds)
         fold_auprcs.append(fold_auprc)
         avg_iter = int(round(float(np.mean(fold_iters))))
         best_iterations.append(avg_iter)
 
         if verbose:
-            print(f"Fold {fold} | AUPRC: {fold_auprc:.6f} | Best Iter: {avg_iter}")
+            print(f"Fold {fold} | ROC-AUC: {fold_roc_auc:.6f} | AUPRC: {fold_auprc:.6f} | Best Iter: {avg_iter}")
 
     elapsed = time.perf_counter() - start_time
     overall = evaluate_predictions(y_all, oof_preds, verbose=verbose)
+    mean_roc_auc = float(np.mean(fold_roc_aucs))
+    std_roc_auc = float(np.std(fold_roc_aucs))
     mean_auprc = float(np.mean(fold_auprcs))
     std_auprc = float(np.std(fold_auprcs))
 
     if verbose:
         print(
-            f"Mean 5-Fold AUPRC: {mean_auprc:.6f} +/- {std_auprc:.6f} "
-            f"| Avg Best Iter: {np.mean(best_iterations):.1f} | Time: {elapsed:.1f}s"
+            f"Mean 5-Fold ROC-AUC: {mean_roc_auc:.6f} +/- {std_roc_auc:.6f} "
+            f"| Mean AUPRC: {mean_auprc:.6f} | Avg Best Iter: {np.mean(best_iterations):.1f} | Time: {elapsed:.1f}s"
         )
 
     fi_df = pd.DataFrame(
@@ -352,6 +357,9 @@ def run_lgbm_cv(
     return {
         "oof_preds": oof_preds,
         "test_preds": test_preds,
+        "fold_roc_aucs": fold_roc_aucs,
+        "mean_roc_auc": mean_roc_auc,
+        "std_roc_auc": std_roc_auc,
         "fold_auprcs": fold_auprcs,
         "mean_auprc": mean_auprc,
         "std_auprc": std_auprc,
