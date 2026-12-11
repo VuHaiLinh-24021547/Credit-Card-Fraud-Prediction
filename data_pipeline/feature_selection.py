@@ -1,4 +1,4 @@
-"""Shared 5-fold LightGBM SHAP & Gain embedded feature selection module."""
+"""Shared 5-fold LightGBM SHAP & Gain embedded feature selection module (AUC-ROC)."""
 
 import json
 import os
@@ -9,6 +9,7 @@ from typing import Any
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+from sklearn.metrics import roc_auc_score
 
 DATA_PIPELINE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(DATA_PIPELINE_DIR, ".."))
@@ -29,6 +30,15 @@ FOLD_COL = "fold"
 DEFAULT_SELECTED_FEATURES_PATH = os.path.join(DATA_PIPELINE_DIR, "selected_features.json")
 
 
+def evaluate_roc_auc(y_true, y_pred_proba) -> float:
+    """Compute AUC-ROC with strict NaN/Inf validation."""
+    y_true_arr = np.asarray(y_true, dtype=np.int64)
+    y_prob_arr = np.asarray(y_pred_proba, dtype=np.float64)
+    if np.isnan(y_prob_arr).any() or np.isinf(y_prob_arr).any():
+        raise ValueError("Predicted probabilities contain NaN or Inf values.")
+    return float(roc_auc_score(y_true_arr, y_prob_arr))
+
+
 def compute_5fold_shap_and_gain(
     train_df: pd.DataFrame,
     feature_cols: list[str],
@@ -38,7 +48,7 @@ def compute_5fold_shap_and_gain(
     verify_with_shap_pkg: bool = True,
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train 5-fold LightGBM and compute out-of-fold validation mean |SHAP| and Gain importances."""
+    """Train 5-fold LightGBM (AUC-ROC) and compute OOF validation mean |SHAP| and Gain importances."""
     t0 = time.perf_counter()
     base_params = get_default_lgbm_params(seed=SEED)
     if params is not None:
@@ -55,7 +65,7 @@ def compute_5fold_shap_and_gain(
     fold_shap_abs = np.zeros((N_SPLITS, len(feature_cols)), dtype=np.float64)
     fold_gain = np.zeros((N_SPLITS, len(feature_cols)), dtype=np.float64)
     fold_split = np.zeros((N_SPLITS, len(feature_cols)), dtype=np.float64)
-    fold_auprcs: list[float] = []
+    fold_roc_aucs: list[float] = []
     best_iterations: list[int] = []
     shap_verify_max_diff: float | None = None
 
@@ -70,7 +80,7 @@ def compute_5fold_shap_and_gain(
             X_tr,
             y_tr,
             eval_set=[(X_va, y_va)],
-            eval_metric="average_precision",
+            eval_metric="auc",
             categorical_feature=cat_cols if cat_cols else "auto",
             callbacks=[lgb.early_stopping(stopping_rounds=stopping_rounds, verbose=False)],
         )
@@ -80,8 +90,8 @@ def compute_5fold_shap_and_gain(
 
         val_preds = model.predict_proba(X_va, num_iteration=best_iter)[:, 1]
         oof_preds[va_mask] = val_preds
-        fold_auprc = evaluate_auprc(y_va, val_preds)
-        fold_auprcs.append(fold_auprc)
+        fold_roc_auc = evaluate_roc_auc(y_va, val_preds)
+        fold_roc_aucs.append(fold_roc_auc)
 
         t_shap = time.perf_counter()
         contrib = model.booster_.predict(X_va, num_iteration=best_iter, pred_contrib=True)
@@ -112,10 +122,11 @@ def compute_5fold_shap_and_gain(
 
         if verbose:
             print(
-                f"Fold {fold} | Val AUPRC: {fold_auprc:.6f} | "
+                f"Fold {fold} | Val AUC-ROC: {fold_roc_auc:.6f} | "
                 f"Best Iter: {best_iter:4d} | Val SHAP time: {shap_sec:.1f}s"
             )
 
+    oof_roc_auc = evaluate_roc_auc(y_all, oof_preds)
     oof_auprc = evaluate_auprc(y_all, oof_preds)
     elapsed = time.perf_counter() - t0
 
@@ -143,16 +154,17 @@ def compute_5fold_shap_and_gain(
 
     if verbose:
         print(
-            f"\nBaseline 5-Fold OOF AUPRC: {oof_auprc:.6f} "
-            f"| Mean Fold AUPRC: {np.mean(fold_auprcs):.6f} +/- {np.std(fold_auprcs):.6f} "
-            f"| Elapsed: {elapsed:.1f}s"
+            f"\nBaseline 5-Fold OOF AUC-ROC: {oof_roc_auc:.6f} "
+            f"| Mean Fold AUC-ROC: {np.mean(fold_roc_aucs):.6f} +/- {np.std(fold_roc_aucs):.6f} "
+            f"| OOF AUPRC: {oof_auprc:.6f} | Elapsed: {elapsed:.1f}s"
         )
 
     return {
         "ranking_df": ranking_df,
         "oof_preds": oof_preds,
+        "oof_roc_auc": oof_roc_auc,
+        "fold_roc_aucs": fold_roc_aucs,
         "oof_auprc": oof_auprc,
-        "fold_auprcs": fold_auprcs,
         "best_iterations": best_iterations,
         "shap_verify_max_diff": shap_verify_max_diff,
         "elapsed_sec": float(elapsed),
@@ -167,9 +179,11 @@ def evaluate_pruning_candidates(
     stopping_rounds: int = 100,
     verbose: bool = True,
 ) -> pd.DataFrame:
-    """Re-run 5-fold Stratified LightGBM CV on each pruned feature subset and compare AUPRC."""
+    """Re-run 5-fold Stratified LightGBM CV on each pruned feature subset and compare AUC-ROC."""
     rows: list[dict[str, Any]] = []
-    baseline_auprc: float | None = None
+    baseline_roc_auc: float | None = None
+    y_all = train_df[TARGET_COL].astype(np.int64).to_numpy()
+    folds = train_df[FOLD_COL].to_numpy()
 
     for label, criterion, cols in candidates:
         res = run_lgbm_cv(
@@ -179,10 +193,18 @@ def evaluate_pruning_candidates(
             stopping_rounds=stopping_rounds,
             verbose=False,
         )
-        oof_auprc = float(res["metrics"]["auprc"])
-        if baseline_auprc is None:
-            baseline_auprc = oof_auprc
-        delta_auprc = oof_auprc - baseline_auprc
+        oof_preds = res["oof_preds"]
+        oof_roc_auc = float(res["metrics"]["roc_auc"])
+        fold_roc_aucs = [
+            evaluate_roc_auc(y_all[folds == f], oof_preds[folds == f])
+            for f in range(N_SPLITS)
+        ]
+        mean_fold_roc_auc = float(np.mean(fold_roc_aucs))
+        std_fold_roc_auc = float(np.std(fold_roc_aucs))
+
+        if baseline_roc_auc is None:
+            baseline_roc_auc = oof_roc_auc
+        delta_roc_auc = oof_roc_auc - baseline_roc_auc
         dropped = [c for c in all_feature_cols if c not in cols]
 
         row = {
@@ -191,11 +213,11 @@ def evaluate_pruning_candidates(
             "n_features": len(cols),
             "n_dropped": len(dropped),
             "pct_dropped": round(100.0 * len(dropped) / len(all_feature_cols), 1),
-            "oof_auprc": oof_auprc,
-            "delta_auprc": delta_auprc,
-            "mean_fold_auprc": float(res["mean_auprc"]),
-            "std_fold_auprc": float(res["std_auprc"]),
-            "roc_auc": float(res["metrics"]["roc_auc"]),
+            "oof_roc_auc": oof_roc_auc,
+            "delta_roc_auc": delta_roc_auc,
+            "mean_fold_roc_auc": mean_fold_roc_auc,
+            "std_fold_roc_auc": std_fold_roc_auc,
+            "oof_auprc": float(res["metrics"]["auprc"]),
             "best_f1": float(res["metrics"]["best_f1"]),
             "train_time_sec": float(res["train_time_sec"]),
             "dropped_features": dropped,
@@ -205,8 +227,8 @@ def evaluate_pruning_candidates(
         if verbose:
             print(
                 f"{label:34s} | feats={len(cols):2d} (-{len(dropped):2d}) | "
-                f"OOF AUPRC={oof_auprc:.6f} ({delta_auprc:+.6f}) | "
-                f"Mean={res['mean_auprc']:.6f}+/-{res['std_auprc']:.6f} | "
+                f"OOF AUC-ROC={oof_roc_auc:.6f} ({delta_roc_auc:+.6f}) | "
+                f"Mean={mean_fold_roc_auc:.6f}+/-{std_fold_roc_auc:.6f} | "
                 f"{res['train_time_sec']:.1f}s"
             )
 
@@ -220,20 +242,21 @@ def export_selected_features(
     ranking_df: pd.DataFrame,
     pruning_df: pd.DataFrame,
     criterion: str,
-    baseline_oof_auprc: float,
-    selected_oof_auprc: float,
+    baseline_oof_roc_auc: float,
+    selected_oof_roc_auc: float,
     output_path: str = DEFAULT_SELECTED_FEATURES_PATH,
 ) -> str:
     """Persist selected feature subset and embedded-selection audit metadata to JSON."""
     payload = {
         "method": "5-Fold LightGBM Embedded Feature Selection (Validation Mean |SHAP| & Gain)",
+        "primary_metric": "AUC-ROC (sklearn.metrics.roc_auc_score)",
         "selection_criterion": criterion,
         "n_total_features": len(selected_features) + len(dropped_features),
         "n_selected_features": len(selected_features),
         "n_dropped_features": len(dropped_features),
-        "baseline_oof_auprc": float(baseline_oof_auprc),
-        "selected_oof_auprc": float(selected_oof_auprc),
-        "delta_auprc": float(selected_oof_auprc - baseline_oof_auprc),
+        "baseline_oof_roc_auc": float(baseline_oof_roc_auc),
+        "selected_oof_roc_auc": float(selected_oof_roc_auc),
+        "delta_roc_auc": float(selected_oof_roc_auc - baseline_oof_roc_auc),
         "selected_features": list(selected_features),
         "dropped_features": list(dropped_features),
         "zero_gain_features": list(zero_gain_features),
