@@ -1,0 +1,5 @@
+submission_name,notebook_version,metric,private_score,public_score,status
+Neuro - LightGBM baseline,Version 14,ROC-AUC,0.94202,0.94568,Complete (after deadline)
+Neuro - ensemble mlp and lightgbm,Version 13,ROC-AUC,0.94426,0.94732,Complete (after deadline)
+Neuro - LightGBM final,Version 10,ROC-AUC,0.94426,0.94732,Complete (after deadline)
+Neuro - mlp,Version 12,ROC-AUC,0.93807,0.94156,Complete (after deadline)
