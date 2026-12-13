@@ -5,7 +5,7 @@ from typing import Iterator
 import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
-from sklearn.metrics import average_precision_score
+from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import OneHotEncoder, RobustScaler
 
@@ -97,13 +97,13 @@ def _resolve_root_path(path: str) -> str:
     return candidate if os.path.exists(candidate) else path
 
 
-def evaluate_auprc(y_true, y_pred_proba) -> float:
-    """Shared primary evaluation metric (Area Under the Precision-Recall Curve)."""
+def evaluate_roc_auc(y_true, y_pred_proba) -> float:
+    """Shared primary evaluation metric (Area Under the ROC Curve)."""
     y_true_arr = np.asarray(y_true, dtype=np.int64)
     y_prob_arr = np.asarray(y_pred_proba, dtype=np.float64)
     if np.isnan(y_prob_arr).any() or np.isinf(y_prob_arr).any():
         raise ValueError("Predicted probabilities contain NaN or Inf values.")
-    return float(average_precision_score(y_true_arr, y_prob_arr))
+    return float(roc_auc_score(y_true_arr, y_prob_arr))
 
 
 def ensure_train_folds(
