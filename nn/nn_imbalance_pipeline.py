@@ -159,7 +159,7 @@ def train_mlp_fold(
     clip_val: float = 20.0,
     verbose: bool = False,
 ) -> tuple[np.ndarray, float, dict[str, Any]]:
-    """Train FraudMLP on one fold with deterministic outlier clipping and AUPRC early stopping."""
+    """Train FraudMLP on one fold with deterministic outlier clipping and ROC-AUC early stopping."""
     set_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 

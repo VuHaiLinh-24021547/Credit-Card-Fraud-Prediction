@@ -10,12 +10,7 @@ from typing import Any, Iterable
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
-from sklearn.metrics import (
-    confusion_matrix,
-    f1_score,
-    precision_recall_curve,
-    roc_auc_score,
-)
+from sklearn.metrics import roc_auc_score
 
 LGBM_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(LGBM_DIR, ".."))
@@ -29,7 +24,6 @@ from data_pipeline.nn_data_pipeline import (
     N_SPLITS,
     SEED,
     TARGET_COL,
-    evaluate_auprc,
 )
 
 warnings.filterwarnings("ignore", message=".*eval_set.*")
@@ -122,53 +116,20 @@ def evaluate_predictions(
     y_pred_proba: np.ndarray,
     verbose: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate continuous fraud probabilities using AUPRC (primary) and auxiliary metrics."""
+    """Evaluate continuous fraud probabilities strictly using ROC-AUC."""
     y_true_arr = np.asarray(y_true, dtype=np.int64)
     y_prob_arr = np.asarray(y_pred_proba, dtype=np.float64)
+    if np.isnan(y_prob_arr).any() or np.isinf(y_prob_arr).any():
+        raise ValueError("Predicted probabilities contain NaN or Inf.")
 
-    auprc = evaluate_auprc(y_true_arr, y_prob_arr)
     roc_auc = float(roc_auc_score(y_true_arr, y_prob_arr))
-
-    precisions, recalls, thresholds = precision_recall_curve(y_true_arr, y_prob_arr)
-    f1_scores = np.divide(
-        2.0 * precisions * recalls,
-        precisions + recalls,
-        out=np.zeros_like(precisions),
-        where=(precisions + recalls) > 0,
-    )
-    best_idx = int(np.argmax(f1_scores))
-    best_threshold = float(thresholds[best_idx]) if best_idx < len(thresholds) else 0.5
-    best_f1 = float(f1_scores[best_idx])
-    best_precision = float(precisions[best_idx])
-    best_recall = float(recalls[best_idx])
-    f1_at_05 = float(f1_score(y_true_arr, (y_prob_arr >= 0.5).astype(int), zero_division=0))
-    cm = confusion_matrix(y_true_arr, (y_prob_arr >= best_threshold).astype(int))
 
     if verbose:
         print("=" * 56)
         print(f"OOF ROC-AUC (Primary): {roc_auc:.6f}")
-        print(f"OOF AUPRC           : {auprc:.6f}")
-        print(f"F1 @ 0.50           : {f1_at_05:.6f}")
-        print(
-            f"Best F1             : {best_f1:.6f} @ threshold={best_threshold:.4f} "
-            f"(P={best_precision:.4f}, R={best_recall:.4f})"
-        )
-        print(f"Confusion Matrix (Best Thresh):\n{cm}")
         print("=" * 56)
 
-    return {
-        "auprc": auprc,
-        "roc_auc": roc_auc,
-        "f1_at_05": f1_at_05,
-        "best_f1": best_f1,
-        "best_threshold": best_threshold,
-        "best_precision": best_precision,
-        "best_recall": best_recall,
-        "tn": int(cm[0, 0]),
-        "fp": int(cm[0, 1]),
-        "fn": int(cm[1, 0]),
-        "tp": int(cm[1, 1]),
-    }
+    return {"roc_auc": roc_auc}
 
 
 def get_default_lgbm_params(seed: int = SEED) -> dict[str, Any]:
@@ -205,9 +166,9 @@ def verify_exported_predictions(
     test_path: str,
     train_df: pd.DataFrame,
     test_df: pd.DataFrame,
-    expected_auprc: float | None = None,
+    expected_roc_auc: float | None = None,
 ) -> dict[str, Any]:
-    """Reload exported .npy files from disk and enforce strict shape, range, and metric checks."""
+    """Reload exported .npy files from disk and enforce strict shape, range, and ROC-AUC checks."""
     oof_arr = np.load(_resolve_path(oof_path, prefer_local=True))
     test_arr = np.load(_resolve_path(test_path, prefer_local=True))
 
@@ -222,16 +183,16 @@ def verify_exported_predictions(
         if float(arr.min()) < 0.0 or float(arr.max()) > 1.0:
             raise ValueError(f"{name} values out of [0, 1]: min={arr.min()}, max={arr.max()}.")
 
-    reloaded_auprc = evaluate_auprc(train_df[TARGET_COL].to_numpy(), oof_arr)
-    if expected_auprc is not None and abs(reloaded_auprc - expected_auprc) > 1e-10:
-        raise ValueError(f"Reloaded AUPRC {reloaded_auprc} != expected {expected_auprc}.")
+    reloaded_roc_auc = float(roc_auc_score(train_df[TARGET_COL].to_numpy(), oof_arr))
+    if expected_roc_auc is not None and abs(reloaded_roc_auc - expected_roc_auc) > 1e-10:
+        raise ValueError(f"Reloaded ROC-AUC {reloaded_roc_auc} != expected {expected_roc_auc}.")
 
     return {
         "oof_shape": oof_arr.shape,
         "test_shape": test_arr.shape,
         "oof_dtype": str(oof_arr.dtype),
         "test_dtype": str(test_arr.dtype),
-        "reloaded_oof_auprc": reloaded_auprc,
+        "reloaded_oof_roc_auc": reloaded_roc_auc,
         "oof_mean": float(oof_arr.mean()),
         "test_mean": float(test_arr.mean()),
         "oof_p99": float(np.percentile(oof_arr, 99)),
@@ -269,7 +230,6 @@ def run_lgbm_cv(
     test_preds = np.zeros(len(test_df), dtype=np.float64) if test_df is not None else None
 
     fold_roc_aucs: list[float] = []
-    fold_auprcs: list[float] = []
     best_iterations: list[int] = []
     gain_importances = np.zeros(len(feature_cols), dtype=np.float64)
     split_importances = np.zeros(len(feature_cols), dtype=np.float64)
@@ -323,25 +283,21 @@ def run_lgbm_cv(
 
         fold_roc_auc = float(roc_auc_score(y_va, fold_val_preds))
         fold_roc_aucs.append(fold_roc_auc)
-        fold_auprc = evaluate_auprc(y_va, fold_val_preds)
-        fold_auprcs.append(fold_auprc)
         avg_iter = int(round(float(np.mean(fold_iters))))
         best_iterations.append(avg_iter)
 
         if verbose:
-            print(f"Fold {fold} | ROC-AUC: {fold_roc_auc:.6f} | AUPRC: {fold_auprc:.6f} | Best Iter: {avg_iter}")
+            print(f"Fold {fold} | ROC-AUC: {fold_roc_auc:.6f} | Best Iter: {avg_iter}")
 
     elapsed = time.perf_counter() - start_time
     overall = evaluate_predictions(y_all, oof_preds, verbose=verbose)
     mean_roc_auc = float(np.mean(fold_roc_aucs))
     std_roc_auc = float(np.std(fold_roc_aucs))
-    mean_auprc = float(np.mean(fold_auprcs))
-    std_auprc = float(np.std(fold_auprcs))
 
     if verbose:
         print(
             f"Mean 5-Fold ROC-AUC: {mean_roc_auc:.6f} +/- {std_roc_auc:.6f} "
-            f"| Mean AUPRC: {mean_auprc:.6f} | Avg Best Iter: {np.mean(best_iterations):.1f} | Time: {elapsed:.1f}s"
+            f"| Avg Best Iter: {np.mean(best_iterations):.1f} | Time: {elapsed:.1f}s"
         )
 
     fi_df = pd.DataFrame(
@@ -360,9 +316,6 @@ def run_lgbm_cv(
         "fold_roc_aucs": fold_roc_aucs,
         "mean_roc_auc": mean_roc_auc,
         "std_roc_auc": std_roc_auc,
-        "fold_auprcs": fold_auprcs,
-        "mean_auprc": mean_auprc,
-        "std_auprc": std_auprc,
         "metrics": overall,
         "best_iterations": best_iterations,
         "feature_importance_df": fi_df,

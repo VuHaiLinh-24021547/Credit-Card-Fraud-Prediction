@@ -1,11 +1,12 @@
 {
-  "exp_id": "EXP-2.5d",
-  "strategy": "Moderate Weight (spw=5.0)",
-  "spw_mode": 5.0,
+  "exp_id": "EXP-2.5a",
+  "strategy": "Soft Weight (spw=1.5)",
+  "spw_mode": 1.5,
   "is_unbalance": false,
-  "effective_spw": 5.0,
-  "oof_auprc": 0.4997888362230191,
-  "mean_fold_auprc": 0.5002304368736028,
-  "std_fold_auprc": 0.01009722961322005,
-  "delta_vs_unweighted": 0.0017741725337291903
+  "effective_spw": 1.5,
+  "primary_metric": "ROC-AUC (sklearn.metrics.roc_auc_score)",
+  "oof_roc_auc": 0.9455125604943357,
+  "mean_fold_roc_auc": 0.945757092172232,
+  "std_fold_roc_auc": 0.0032310492341530144,
+  "delta_vs_unweighted": 0.00016972568086481843
 }
