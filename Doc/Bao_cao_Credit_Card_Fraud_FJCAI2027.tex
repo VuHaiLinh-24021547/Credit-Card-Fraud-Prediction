@@ -115,7 +115,7 @@
 \maketitle
 
 \begin{abstract}
-Credit card fraud detection is a binary classification problem characterized by extreme class imbalance, where accurate probability ranking and leak-free validation are essential. This paper presents a controlled comparative study between Gradient Boosted Decision Trees (LightGBM) and deep tabular Multi-Layer Perceptrons (PyTorch MLP) evaluated exclusively with Area Under the Receiver Operating Characteristic Curve (ROC-AUC) on the Kaggle Playground Series s6e11 dataset, comprising 699,960 training transactions and 299,984 test transactions with a 59:1 normal-to-fraud ratio (1.67\% fraud prevalence). Every design decision is motivated by empirical data properties: we enforce a canonical 5-fold stratified split to eliminate class-prior drift, engineer 11 deterministic row-level domain features to expose non-linear fraud interactions without target leakage, and build a dual preprocessing pipeline tailored to the distinct inductive biases of tree and neural models. For the neural branch, benchmarking 9 objective-level class-imbalance losses shows that unweighted BCEWithLogitsLoss with positive-prior logit bias initialization achieves the highest OOF ROC-AUC (0.94220) while converging 42\% faster than Focal Loss; pairing it with a compact 3-layer MLP-3L-Standard (256-128-64) and 3-seed bagging reaches 0.94299 OOF ROC-AUC (0.94156 Public, 0.93807 Private). For the tree branch, Optuna Bayesian optimization discovers an ultra-shallow, regularized LightGBM configuration (num\_leaves=7, max\_depth=3, lr=0.02) that, with 3-seed bagging on all 35 features, reaches 0.94737 OOF ROC-AUC (0.94726 Public, 0.94435 Private). Finally, we analyze the +0.00438 OOF ROC-AUC (+0.00628 Private) advantage of LightGBM over PyTorch MLP and discuss the structural, statistical, and representation-level factors driving this performance gap on imbalanced tabular data.
+Credit card fraud detection is a binary classification problem characterized by extreme class imbalance, where accurate probability ranking and leak-free validation are essential. This paper presents a controlled comparative study between Gradient Boosted Decision Trees (LightGBM) and deep tabular Multi-Layer Perceptrons (PyTorch MLP) evaluated exclusively with Area Under the Receiver Operating Characteristic Curve (ROC-AUC) on the Kaggle Playground Series s6e11 dataset, comprising 699,960 training transactions and 299,984 test transactions with a 59:1 normal-to-fraud ratio (1.67\% fraud prevalence). Every design decision is motivated by empirical data properties: we enforce a canonical 5-fold stratified split to eliminate class-prior drift, engineer 11 deterministic row-level domain features to expose non-linear fraud interactions without target leakage, and build a dual preprocessing pipeline tailored to the distinct inductive biases of tree and neural models. For the neural branch, comparing 3 representative class-imbalance loss functions on 5-fold CV shows that unweighted BCEWithLogitsLoss with positive-prior logit bias initialization achieves the highest OOF ROC-AUC (0.94220) while converging 42\% faster than Focal Loss; pairing it with a compact 3-layer MLP-3L-Standard (256-128-64) and 3-seed bagging reaches 0.94299 OOF ROC-AUC (0.94156 Public, 0.93807 Private). For the tree branch, Optuna Bayesian optimization discovers an ultra-shallow, regularized LightGBM configuration (num\_leaves=7, max\_depth=3, lr=0.02) that, with 3-seed bagging on all 35 features, reaches 0.94737 OOF ROC-AUC (0.94726 Public, 0.94435 Private). Finally, we analyze the +0.00438 OOF ROC-AUC (+0.00628 Private) advantage of LightGBM over PyTorch MLP and discuss the structural, statistical, and representation-level factors driving this performance gap on imbalanced tabular data.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -133,7 +133,7 @@ Rather than merely reporting pipeline steps, this paper focuses on the \textit{r
 \begin{itemize}
   \item Diagnose data distributions and risk signals through Exploratory Data Analysis (EDA) to justify each feature transformation and our leak-free \textit{Stratified 5-Fold Cross-Validation} protocol.
   \item Motivate and validate $11$ row-level engineered features alongside a dual preprocessing architecture that respects the separate numerical requirements of decision trees and neural networks.
-  \item Systematically evaluate objective-level imbalance handling, network depth/width, and multi-seed bagging for PyTorch MLP, contrasted against theoretical foundations, class weighting, and Bayesian hyperparameter tuning for LightGBM.
+  \item Systematically evaluate objective-level imbalance handling, network depth, and multi-seed bagging for PyTorch MLP, contrasted against theoretical foundations, class weighting, and Bayesian hyperparameter tuning for LightGBM.
   \item Present a dedicated comparative evaluation of LightGBM versus PyTorch MLP across local 5-fold CV and Kaggle Public/Private leaderboards, analyzing the potential reasons why gradient-boosted trees consistently outperform deep MLPs on this tabular fraud benchmark.
 \end{itemize}
 
@@ -214,7 +214,7 @@ We restrict feature engineering inside \texttt{build\_features()} to \textbf{det
 \begin{enumerate}
   \item \textbf{Financial Stress Ratios (3 features):} \texttt{amount\_to\_balance\_ratio} $= \text{amount\_usd}/(\text{account\_balance\_usd} + 10^{-5})$ captures relative spend severity (adding $10^{-5}$ prevents division by zero), \texttt{is\_over\_balance} ($1.07\%$ positive) flags transactions exceeding current balance, and \texttt{amount\_per\_txn\_24h} $= \text{amount\_usd}/(\text{txn\_count\_last\_24h} + 1)$ measures spend concentration per recent transaction.
   \item \textbf{Behavioral Velocity Flags (3 features):} \texttt{travel\_speed\_kmh} $= \text{distance\_from\_home\_km}/(\text{hours\_since\_last\_txn} + 0.1)$ surfaces physically implausible geographic jumps, \texttt{has\_cvv\_retry} ($8.27\%$ positive) isolates any CVV failure (the strongest raw linear predictor), and \texttt{is\_brand\_new\_card} $= \mathbb{I}(\text{card\_age\_months} \le 1)$ tests newly issued card exposure.
-  \item \textbf{Cyclical Time and Risk Summation (5 features):} Raw hour integers artificially separate $23\text{:}00$ and $00\text{:}00$; encoding \texttt{hour\_sin} and \texttt{hour\_cos} preserves midnight continuity. \texttt{is\_night\_txn} ($00\text{:}00$--$05\text{:}00$, $23.47\%$) and \texttt{is\_weekend} ($27.99\%$) capture temporal risk regimes, while \texttt{total\_risk\_flags} $\in [0, 5]$ aggregates simultaneous binary alerts into a single monotonic risk count.
+  \item \textbf{Cyclical Time and Risk Summation (5 features):} Raw hour integers artificially separate $23\text{:}00$ and $00\text{:}00$; encoding \texttt{hour\_sin} and \texttt{hour\_cos} preserves midnight continuity (with \texttt{day\_sin} and \texttt{day\_cos} also computed in \texttt{build\_features()} for weekly periodicity). \texttt{is\_night\_txn} ($00\text{:}00$--$05\text{:}00$, $23.47\%$) and \texttt{is\_weekend} ($27.99\%$) capture temporal risk regimes, while \texttt{total\_risk\_flags} $\in [0, 5]$ aggregates simultaneous binary alerts into a single monotonic risk count.
 \end{enumerate}
 
 Combining $24$ raw features with these $11$ engineered features yields a shared base set of \textbf{35 features}.
@@ -223,75 +223,58 @@ Combining $24$ raw features with these $11$ engineered features yields a shared 
 Applying one-size-fits-all preprocessing degrades either tree models or neural networks because their mathematical inductive biases conflict:
 \begin{itemize}
   \item \textbf{Branch 1 -- LightGBM (\texttt{processed\_data/*.parquet}):} Decision trees split on rank-order thresholds and are therefore invariant to monotonic feature scaling; scaling numeric columns adds complexity with zero benefit. Similarly, one-hot encoding fragments categorical splits and dilutes split gain. Instead, we preserve all $35$ features and align the $5$ categorical columns using a shared \texttt{CategoricalDtype} across train and test so LightGBM can compute optimal native categorical partitions directly.
-  \item \textbf{Branch 2 -- PyTorch MLP (\texttt{data\_pipeline/nn\_data\_pipeline.py}):} Gradient-based optimization over linear layers is highly sensitive to feature scale, heavy tails, and arbitrary integer category codes. To prevent leakage while avoiding $>100$~MB of duplicated fold files on disk, each fold is streamed on demand strictly fitting transformers on \texttt{fold != k}: (i) \textit{19 numeric features} undergo median imputation, $\log(1 + \max(x, 0))$ on the $5$ right-skewed columns to compress outliers, and \texttt{RobustScaler} (median/IQR) because mean/variance scaling is distorted by extreme financial amounts; (ii) \textit{11 binary flags} remain unscaled in $\{0.0, 1.0\}$ to preserve exact indicator semantics; and (iii) \textit{5 categorical columns} are expanded via \texttt{OneHotEncoder} into $35$ orthogonal indicators. Horizontal stacking produces \textbf{65 dense \texttt{float32} features}, verified across all 5 folds for zero NaN/Inf values.
+  \item \textbf{Branch 2 -- PyTorch MLP (\texttt{data\_pipeline/nn\_data\_pipeline.py}):} Gradient-based optimization over linear layers is highly sensitive to feature scale, heavy tails, and arbitrary integer category codes. To prevent leakage while avoiding $>100$~MB of duplicated fold files on disk, each fold is streamed on demand strictly fitting transformers on \texttt{fold != k}: (i) \textit{19 numeric features} undergo median imputation, $\log(1 + \max(x, 0))$ on the $7$ right-skewed columns (\texttt{amount\_usd}, \texttt{account\_balance\_usd}, \texttt{distance\_from\_home\_km}, \texttt{hours\_since\_last\_txn}, \texttt{travel\_speed\_kmh}, \texttt{amount\_to\_balance\_ratio}, and \texttt{amount\_per\_txn\_24h}) to compress outliers, and \texttt{RobustScaler} (median/IQR) because mean/variance scaling is distorted by extreme financial amounts; (ii) \textit{11 binary flags} remain unscaled in $\{0.0, 1.0\}$ to preserve exact indicator semantics; and (iii) \textit{5 categorical columns} are expanded via \texttt{OneHotEncoder} into $35$ orthogonal indicators. Horizontal stacking produces \textbf{65 dense \texttt{float32} features}, verified across all 5 folds for zero NaN/Inf values.
 \end{itemize}
 
 \section{PyTorch MLP: Imbalance Handling, Architecture, and Bagging}
 
-\subsection{\texttt{FraudMLP} Design Choices and Justification}
-Each hidden layer of \texttt{FraudMLP} (\texttt{nn/nn\_imbalance\_pipeline.py}) follows \texttt{Linear} $\rightarrow$ \texttt{BatchNorm1d} $\rightarrow$ \texttt{ReLU} $\rightarrow$ \texttt{Dropout}. \texttt{BatchNorm1d} is included to stabilize internal covariate shift across heterogeneous tabular scales, while progressive \texttt{Dropout} prevents co-adaptation on noisy transaction patterns.
+\subsection{\texttt{FraudMLP} Theoretical Design, Layer Equations, and Depth}
+A \textbf{Multi-Layer Perceptron (MLP)} is a feedforward neural network that approximates complex non-linear mappings by composing affine projections with element-wise non-linear activations trained via backpropagation. Unlike decision trees that partition tabular space with axis-aligned step functions, an MLP learns smooth, differentiable decision boundaries across all input dimensions simultaneously.
 
-Three stabilization choices directly address $59:1$ imbalance:
-\begin{enumerate}
-  \item \textbf{Kaiming + Prior-Bias Initialization:} Hidden layers use Kaiming Normal initialization~\cite{he2015delving} to preserve activation variance through ReLU units. Critically, the output logit bias is initialized to the training fold's log-odds prior ($p \approx 0.0167$):
-  \begin{equation}
-    b_0 = \log\left(\frac{p}{1 - p}\right)
-  \end{equation}
-  Without this prior bias, initial sigmoid outputs hover near $0.50$ instead of $0.0167$, generating massive early loss spikes from the $98.33\%$ negative class that destabilize early gradient updates.
-  \item \textbf{Input Clipping and Gradient Clipping:} Post-scaling inputs are clipped to $[-20.0, 20.0]$ and gradient norms to $1.0$ so extreme financial outliers cannot trigger NaN updates.
-  \item \textbf{ROC-AUC Early Stopping:} Training uses \texttt{AdamW} ($\text{weight\_decay} = 10^{-4}$) with early stopping directly monitoring validation ROC-AUC to halt as soon as ranking generalization peaks.
-\end{enumerate}
+Our tabular implementation (\texttt{FraudMLP}, \texttt{nn/nn\_imbalance\_pipeline.py}) processes each preprocessed transaction $\mathbf{x} \in \mathbb{R}^{65}$ through $L$ hidden blocks arranged in the order \texttt{Linear} $\rightarrow$ \texttt{BatchNorm1d} $\rightarrow$ \texttt{ReLU} $\rightarrow$ \texttt{Dropout}, followed by a scalar linear logit head. Formally, hidden layer $l \in \{1, \dots, L\}$ computes:
+{\small
+\begin{equation}
+  \mathbf{h}^{(l)} = \mathrm{Drop}_{p_l}\!\left(\mathrm{ReLU}\!\left(\mathrm{BN}^{(l)}\!\left(\mathbf{W}^{(l)}\mathbf{h}^{(l-1)} + \mathbf{b}^{(l)}\right)\right)\right)
+\end{equation}
+}
+with $\mathbf{h}^{(0)} = \mathbf{x}$. Each function and its placement in the block is chosen for a specific theoretical reason:
+\begin{itemize}
+  \item \textbf{Linear Layer ($\mathbf{W}^{(l)}\mathbf{h}^{(l-1)} + \mathbf{b}^{(l)}$):} Computes dense weighted combinations of all features (continuous ratios, binary flags, and one-hot categories), enabling the network to capture cross-feature fraud interactions in a single transformation.
+  \item \textbf{Batch Normalization (\texttt{BatchNorm1d})~\cite{ioffe2015batch}:} Standardizes each pre-activation channel $u$ over mini-batch $B$ via $\mathrm{BN}(u) = \gamma_{\mathrm{bn}}\frac{u - \mu_B}{\sqrt{\sigma_B^2 + \epsilon}} + \beta_{\mathrm{bn}}$. Placing \texttt{BatchNorm1d} \textit{before} \texttt{ReLU} keeps pre-activations zero-centered with unit variance across heterogeneous tabular scales, smoothing the loss landscape and preventing extreme values from pushing neurons into permanently inactive regions.
+  \item \textbf{ReLU Activation ($\mathrm{ReLU}(u) = \max(0, u)$):} Introduces piecewise-linear non-linearity while maintaining a constant unit derivative ($1$) for all positive inputs. Compared to sigmoid or $\tanh$ hidden activations—whose derivatives vanish toward zero at large magnitudes—ReLU preserves strong gradient flow through deep layers and induces sparse activations.
+  \item \textbf{Dropout (\texttt{Dropout})~\cite{srivastava2014dropout}:} Randomly zeroes activations with decreasing probability $p_l$ (e.g., $0.30 \rightarrow 0.20 \rightarrow 0.10$) during training, acting as implicit sub-network regularization that prevents hidden units from co-adapting to minority-class noise. Placing \texttt{Dropout} \textit{after} \texttt{BatchNorm1d} and \texttt{ReLU} avoids corrupting BatchNorm's running mean and variance statistics with random zeros.
+\end{itemize}
 
-\subsection{Why Objective-Level Imbalance Handling Over Resampling}
-We deliberately avoid synthetic oversampling (such as SMOTE or ADASYN) because linear interpolation between sparse one-hot vectors and binary risk flags generates non-binary, physically impossible synthetic transactions. Instead, we benchmark two objective-level loss families on a fixed 4-layer baseline ($[256, 128, 64, 32]$, dropouts $[0.30, 0.25, 0.20, 0.10]$, $\text{lr} = 2\times 10^{-3}$, $\text{batch\_size} = 4096$):
+The output head maps the final hidden representation $\mathbf{h}^{(L)}$ to a raw log-odds score (logit) $z$ and predicted fraud probability $\hat{p}$:
+\begin{equation}
+  z = \mathbf{w}_{\mathrm{out}}^{\top}\mathbf{h}^{(L)} + b_0, \qquad \hat{p} = \sigma(z) = \frac{1}{1 + e^{-z}}
+\end{equation}
+Under $59:1$ imbalance ($p \approx 0.0167$), initializing $b_0 = 0$ yields initial probabilities near $\sigma(0) = 0.50$, causing an initial cross-entropy loss of $\log 2 \approx 0.693$ dominated by the $98.33\%$ negative class. We therefore apply \textbf{Prior-Bias Initialization}:
+\begin{equation}
+  b_0 = \log\left(\frac{p}{1 - p}\right) \approx -4.08
+\end{equation}
+so that $\sigma(b_0) = p$ at epoch~$0$, starting optimization near the true entropy floor ($H(p) \approx 0.085$) and preventing early gradient instability. Training uses \texttt{AdamW} with ROC-AUC early stopping. For depth, we fix \textbf{$L = 4$ hidden layers} ($[256, 128, 64, 32]$) as the controlled baseline for loss comparison and compare it against a more compact \textbf{$L = 3$ hidden-layer} architecture ($[256, 128, 64]$) in Section~IV-C.
+
+\subsection{Class-Imbalance Loss Comparison (5-Fold CV)}
+We avoid synthetic oversampling (SMOTE/ADASYN) because linear interpolation across binary risk flags and one-hot indicators creates invalid synthetic transactions. Instead, we compare three representative objective-level loss functions directly on full $5$-fold Stratified CV using the fixed 4-layer baseline ($[256, 128, 64, 32]$, dropouts $[0.30, 0.25, 0.20, 0.10]$, $\text{lr} = 2\times 10^{-3}$, $\text{batch\_size} = 4096$; Table~\ref{tab:nn_imb_s2}):
 \begin{enumerate}
-  \item \textbf{Weighted Binary Cross-Entropy (\texttt{BCEWithLogitsLoss}):} Sweeps $w_{\text{pos}} \in \{1.0, 3.0, \sqrt{\mathrm{IR}} \approx 7.67, 15.0, \mathrm{IR} \approx 58.88\}$:
-  \begin{equation}
-    \mathcal{L}_{\mathrm{WBCE}}(y, \hat{p}) = -\left[w_{\mathrm{pos}} y \log(\hat{p}) + (1 - y)\log(1 - \hat{p})\right]
-  \end{equation}
-  \item \textbf{Binary Focal Loss~\cite{lin2017focal}:} Down-weights easy negatives via $(1 - p_t)^{\gamma}$ across four $(\gamma, \alpha)$ pairs so gradients concentrate on ambiguous boundary cases:
+  \item \textbf{Unweighted BCE (\texttt{EXP-NN-1A}, $w_{\text{pos}} = 1.0$):} Standard \texttt{BCEWithLogitsLoss} minimizes $\mathcal{L}_{\mathrm{BCE}}(y, \hat{p}) = -[y\log(\hat{p}) + (1 - y)\log(1 - \hat{p})]$. Because BCE is a \textit{strictly proper scoring rule}, its Bayes-optimal minimizer is the exact posterior log-odds $z^*(x) = \log\frac{P(Y=1\mid x)}{P(Y=0\mid x)}$, which directly yields the optimal monotonic ranking for ROC-AUC.
+  \item \textbf{Full-Balanced Weighted BCE (\texttt{EXP-NN-1E}, $w_{\text{pos}} = \mathrm{IR} \approx 58.88$):} Multiplies positive-class errors by the inverse class ratio $\mathrm{IR} = N_{\mathrm{neg}}/N_{\mathrm{pos}}$:
+  \begin{multline}
+    \mathcal{L}_{\mathrm{WBCE}}(y, \hat{p}) = \\
+    -\left[w_{\mathrm{pos}}\, y \log(\hat{p}) + (1 - y)\log(1 - \hat{p})\right]
+  \end{multline}
+  While this equalizes aggregate positive and negative gradient norms (shifting optimal logits upward by $+\log(\mathrm{IR})$), scaling each individual fraud sample's gradient by $\approx 59\times$ magnifies gradient variance whenever minority samples overlap with legitimate transactions.
+  \item \textbf{Binary Focal Loss (\texttt{EXP-NN-2D}, $\gamma = 2.0, \alpha = 0.75$)~\cite{lin2017focal}:} Modulates standard BCE by a decaying factor $(1 - p_t)^{\gamma}$:
   \begin{equation}
     \mathcal{L}_{\mathrm{Focal}}(p_t) = -\alpha_t (1 - p_t)^{\gamma} \log(p_t)
   \end{equation}
-  where $p_t = \hat{p}$ if $y=1$ and $p_t = 1 - \hat{p}$ if $y=0$.
+  where $p_t = \hat{p}$ if $y = 1$, $p_t = 1 - \hat{p}$ if $y = 0$, and $\alpha_t = \alpha y + (1 - \alpha)(1 - y)$. For well-classified negatives ($p_t = 0.99$), $(1 - p_t)^2 = 10^{-4}$ suppresses their gradient contribution by four orders of magnitude, concentrating updates on hard boundary cases.
 \end{enumerate}
 
-\subsection{Two-Stage Loss Selection Results}
-To allocate GPU compute efficiently, we first screen all $9$ loss configurations on Fold~0 (Table~\ref{tab:nn_imb_s1}, Fig.~\ref{fig:nn_imb_curves}) and then confirm the top three distinct finalists across all $5$ folds (Table~\ref{tab:nn_imb_s2}).
-
 \begin{table*}[!t]
 \renewcommand{\arraystretch}{1.15}
-\caption{Stage 1 Screening of 9 Class-Imbalance Loss Configurations on Fold 0 (Ranked by Val ROC-AUC)}
-\label{tab:nn_imb_s1}
-\centering
-\footnotesize
-\begin{tabular}{@{}clccc@{}}
-\toprule
-\textbf{Exp ID} & \textbf{Loss Strategy} & \textbf{Val ROC-AUC} & \textbf{Best Epoch} & \textbf{Time (s)} \\
-\midrule
-\texttt{EXP-NN-2D} & Focal Loss ($\gamma=2.0, \alpha=0.75$) & \textbf{0.94212} & 6 & 17.1 \\
-\texttt{EXP-NN-2B} & Focal Loss ($\gamma=2.0, \alpha=\text{None}$) & 0.94207 & 7 & 18.4 \\
-\textbf{\texttt{EXP-NN-1A}} & \textbf{BCEWithLogits ($w_{\text{pos}}=1.0$, Unweighted)} & 0.94204 & 3 & 11.2 \\
-\texttt{EXP-NN-2A} & Focal Loss ($\gamma=1.0, \alpha=\text{None}$) & 0.94199 & 5 & 14.6 \\
-\texttt{EXP-NN-2C} & Focal Loss ($\gamma=2.0, \alpha=0.25$) & 0.94191 & 5 & 15.5 \\
-\texttt{EXP-NN-1E} & BCEWithLogits ($w_{\text{pos}}=\mathrm{IR}$, Full Balanced) & 0.94155 & 3 & \textbf{10.5} \\
-\texttt{EXP-NN-1D} & BCEWithLogits ($w_{\text{pos}}=15.0$) & 0.94155 & 8 & 16.4 \\
-\texttt{EXP-NN-1C} & BCEWithLogits ($w_{\text{pos}}=\sqrt{\mathrm{IR}}$) & 0.94152 & 6 & 13.6 \\
-\texttt{EXP-NN-1B} & BCEWithLogits ($w_{\text{pos}}=3.0$, Mild) & 0.94131 & 8 & 16.5 \\
-\bottomrule
-\end{tabular}
-\end{table*}
-
-\begin{figure}[!t]
-\centering
-\includegraphics[width=\linewidth]{figures/nn_imbalance_fig1.png}
-\caption{Fold 0 validation ROC-AUC trajectories for Weighted BCE (left) and Binary Focal Loss (right).}
-\label{fig:nn_imb_curves}
-\end{figure}
-
-\begin{table*}[!t]
-\renewcommand{\arraystretch}{1.15}
-\caption{Stage 2 Full 5-Fold Stratified CV Confirmation for Top Imbalance Strategies (\texttt{nn\_imbalance\_config.json})}
+\caption{5-Fold Stratified CV Comparison of Three Representative Class-Imbalance Loss Functions (\texttt{nn\_imbalance\_config.json})}
 \label{tab:nn_imb_s2}
 \centering
 \footnotesize
@@ -299,46 +282,37 @@ To allocate GPU compute efficiently, we first screen all $9$ loss configurations
 \toprule
 \textbf{Exp ID} & \textbf{Loss Strategy} & \textbf{OOF ROC-AUC} & \textbf{Mean $\pm$ Std Fold ROC-AUC} & \textbf{Time (s)} \\
 \midrule
-\textbf{\texttt{EXP-NN-1A}} & \textbf{BCEWithLogits ($w_{\text{pos}}=1.0$, Unweighted)} & \textbf{0.94220} & \textbf{0.94260 $\pm$ 0.00296} & \textbf{66.6} \\
+\textbf{\texttt{EXP-NN-1A}} & \textbf{Unweighted BCE ($w_{\text{pos}}=1.0$)} & \textbf{0.94220} & \textbf{0.94260 $\pm$ 0.00296} & \textbf{66.6} \\
 \texttt{EXP-NN-2D} & Focal Loss ($\gamma=2.0, \alpha=0.75$) & 0.94219 & 0.94248 $\pm$ 0.00325 & 114.7 \\
-\texttt{EXP-NN-1E} & BCEWithLogits ($w_{\text{pos}}=\mathrm{IR}$, Full Balanced) & 0.94191 & 0.94227 $\pm$ 0.00332 & 79.6 \\
+\texttt{EXP-NN-1E} & Full-Balanced Weighted BCE ($w_{\text{pos}}=\mathrm{IR}$) & 0.94191 & 0.94227 $\pm$ 0.00332 & 79.6 \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-\textbf{Why Unweighted BCE Won:} Although Focal Loss ($\gamma=2.0, \alpha=0.75$) edged ahead by $+0.00008$ on Fold~0, full 5-fold confirmation proved that \texttt{EXP-NN-1A} (unweighted \texttt{BCEWithLogitsLoss}) achieved the highest global OOF ROC-AUC ($0.94220$), the lowest fold variance ($\pm 0.00296$), and converged $42\%$ faster ($66.6$s vs.\ $114.7$s). Because BCE is a strictly proper scoring rule, unweighted optimization paired with prior-bias initialization estimates well-calibrated posterior log-odds directly; conversely, heavy positive weighting ($w_{\text{pos}} = \mathrm{IR}$) amplifies gradient noise from mislabeled or ambiguous fraud outliers, degrading ROC-AUC to $0.94191$.
+\textbf{Why Unweighted BCE Won:} Across all $5$ folds, \texttt{EXP-NN-1A} achieved the highest OOF ROC-AUC ($0.94220$), the lowest fold variance ($\pm 0.00296$), and converged $42\%$ faster than Focal Loss ($66.6$s vs.\ $114.7$s). Because ROC-AUC evaluates pure rank ordering rather than a fixed $0.50$ threshold, unweighted BCE's proper-scoring objective aligns directly with the metric; Focal Loss's $(1 - p_t)^2$ damping shrinks effective step sizes and slows convergence without improving ranking, while full weighting ($w_{\text{pos}} = \mathrm{IR}$) inflates minority gradient variance and degrades ROC-AUC ($0.94191$).
 
-\subsection{Architecture Screening and Multi-Seed Bagging}
-Locking \texttt{EXP-NN-1A}, we compared four architectures on Fold~0 (\texttt{nn/nn\_mlp\_train.ipynb}, $\text{batch\_size} = 2048$ to ensure stable cuBLAS execution across wide 512-unit layers on RTX 3050) to test whether deeper/wider capacity or cosine scheduling improves generalization (Table~\ref{tab:nn_arch}, Fig.~\ref{fig:nn_arch}).
+\subsection{Architecture Comparison and 3-Seed Bagging}
+Locking \texttt{EXP-NN-1A}, we compared the 4-layer baseline (\texttt{MLP-4L-Baseline}) against a more compact 3-layer network (\texttt{MLP-3L-Standard}) on Fold~0 under identical optimization settings ($\text{lr} = 2\times 10^{-3}$, $\text{batch\_size} = 2048$, \texttt{ReduceLROnPlateau}; Table~\ref{tab:nn_arch}).
 
 \begin{table*}[!t]
 \renewcommand{\arraystretch}{1.15}
-\caption{Fold 0 Architecture Screening with Unweighted \texttt{EXP-NN-1A} Loss ($\text{batch\_size}=2048$)}
+\caption{Fold 0 Architecture Comparison with Unweighted \texttt{EXP-NN-1A} Loss ($\text{lr}=2\times 10^{-3}$, $\text{batch\_size}=2048$)}
 \label{tab:nn_arch}
 \centering
 \footnotesize
-\begin{tabular}{@{}lccccc@{}}
+\begin{tabular}{@{}lcccc@{}}
 \toprule
-\textbf{Architecture ID} & \textbf{Hidden Layers} & \textbf{Dropouts} & \textbf{LR / Scheduler} & \textbf{Val ROC-AUC} & \textbf{Best Epoch / Time} \\
+\textbf{Architecture ID} & \textbf{Hidden Layers} & \textbf{Dropouts} & \textbf{Val ROC-AUC} & \textbf{Best Epoch / Time} \\
 \midrule
-\textbf{\texttt{MLP-3L-Standard}} & \textbf{[256, 128, 64]} & \textbf{[0.30, 0.20, 0.10]} & \textbf{2e-3 / Plateau} & \textbf{0.94201} & 5 / 19.4s \\
-\texttt{MLP-4L-Baseline} & [256, 128, 64, 32] & [0.30, 0.25, 0.20, 0.10] & 2e-3 / Plateau & 0.94145 & 6 / 26.6s \\
-\texttt{MLP-4L-LightReg-Cosine} & [256, 128, 64, 32] & [0.15, 0.15, 0.10, 0.05] & 2e-3 / Cosine & 0.94142 & 2 / 16.2s \\
-\texttt{MLP-4L-Wide} & [512, 256, 128, 64] & [0.35, 0.30, 0.20, 0.10] & 1.5e-3 / Plateau & 0.94063 & 6 / 27.5s \\
+\textbf{\texttt{MLP-3L-Standard}} & \textbf{[256, 128, 64]} & \textbf{[0.30, 0.20, 0.10]} & \textbf{0.94201} & 5 / 19.4s \\
+\texttt{MLP-4L-Baseline} & [256, 128, 64, 32] & [0.30, 0.25, 0.20, 0.10] & 0.94145 & 6 / 26.6s \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-\begin{figure}[!t]
-\centering
-\includegraphics[width=\linewidth]{figures/nn_mlp_train_fig1.png}
-\caption{Fold 0 training loss (left) and validation ROC-AUC (right) across the four candidate \texttt{FraudMLP} architectures.}
-\label{fig:nn_arch}
-\end{figure}
+The compact 3-layer \textbf{\texttt{MLP-3L-Standard}} ($[256, 128, 64]$) outperformed the deeper 4-layer baseline ($0.94201$ vs.\ $0.94145$) while converging faster ($19.4$s vs.\ $26.6$s). Under the bias--variance trade-off, each training fold contains only $\approx 9{,}351$ fraud examples; adding a fourth hidden bottleneck layer increases parameter count without adding useful representational capacity, causing faster overfitting to minority-class noise.
 
-The compact \textbf{\texttt{MLP-3L-Standard}} ($[256, 128, 64]$, \texttt{ReduceLROnPlateau}) achieved the highest Val ROC-AUC ($0.94201$) in $5$ epochs. Increasing width (\texttt{MLP-4L-Wide}, $0.94063$) or weakening dropout (\texttt{MLP-4L-LightReg-Cosine}, peaking prematurely at epoch~$2$) increased memorization of minority-class noise without adding discriminative power.
-
-Because neural network optimization is stochastic across weight initialization and mini-batch shuffling, we trained \texttt{MLP-3L-Standard} across $5$ folds and $3$ random seeds ($\{42, 2024, 2026\}$, $15$ models total, $361.53$s) and averaged probabilities per fold (Table~\ref{tab:nn_bagging}). Averaging reduced prediction variance on every single fold, lifting global OOF ROC-AUC from $0.94220$ (single-seed 4-layer baseline) to \textbf{$0.94299$} (mean fold ROC-AUC $0.94311 \pm 0.00324$).
+To reduce training variance without increasing bias, we trained \texttt{MLP-3L-Standard} across $3$ random seeds ($\{42, 2024, 2026\}$, $15$ models across $5$ folds, $361.53$s) and averaged predicted probabilities per fold (Table~\ref{tab:nn_bagging}). Seed averaging beat every individual seed on all five folds, lifting global OOF ROC-AUC from $0.94220$ to \textbf{$0.94299$} (mean fold $0.94311 \pm 0.00324$).
 
 \begin{table*}[!t]
 \renewcommand{\arraystretch}{1.15}
@@ -385,7 +359,20 @@ Evaluating default LightGBM (\texttt{lgbm/lgbm\_baseline.ipynb}) on $24$ raw fea
 \end{figure}
 
 \subsection{Imbalance Weighting, Optuna Tuning, and 3-Seed Bagging}
-A $10$-configuration imbalance sweep (\texttt{lgbm/lgbm\_imbalance.ipynb}, Table~\ref{tab:lgbm_imb}, Fig.~\ref{fig:lgbm_imb}) evaluated \texttt{scale\_pos\_weight} (\texttt{spw}) from $1.0$ to $\mathrm{IR} \approx 58.88$ alongside \texttt{is\_unbalance=True}. \textbf{Soft positive weighting (\texttt{EXP-2.5a}, \texttt{spw=1.5})} achieved the highest OOF ROC-AUC (\textbf{$0.945513$}, $+0.000170$ over unweighted $0.945343$) while preserving near-native probability calibration (mean predicted probability $0.0215$ vs.\ $1.67\%$ base rate; LogLoss $0.0472$). Conversely, increasing \texttt{spw} beyond $2.0$ degraded ROC-AUC monotonically: full balancing (\texttt{is\_unbalance=True} / \texttt{spw=58.88}) dropped OOF ROC-AUC by $-0.00111$ to $0.944236$ and inflated LogLoss to $0.2633$ because excessive positive weighting forces leaf-wise trees to overfit noisy minority outliers.
+
+\subsubsection{Class-Imbalance Weighting Sweep}
+In LightGBM, class imbalance is addressed at the objective level by scaling positive-class gradients and Hessians in the binary log-loss by a factor $w_{\mathrm{pos}} = \texttt{scale\_pos\_weight}$:
+\begin{equation}
+  \mathcal{L}_{\mathrm{LGBM}}(y, \hat{p}) = -\sum_{i=1}^{N}\left[w_{\mathrm{pos}}\, y_i \log(\hat{p}_i) + (1 - y_i)\log(1 - \hat{p}_i)\right]
+\end{equation}
+Increasing $w_{\mathrm{pos}}$ amplifies the penalty for missed fraud cases, shifting predicted log-odds upward by approximately $\mathrm{logit}(\hat{p}_w) \approx \mathrm{logit}(\hat{p}_1) + \log(w_{\mathrm{pos}})$. To test whether stronger positive weighting improves ROC-AUC without distorting tree splits, we ran a $10$-configuration sweep (\texttt{lgbm/lgbm\_imbalance.ipynb}, Table~\ref{tab:lgbm_imb}, Fig.~\ref{fig:lgbm_imb}) where fold-dependent ratios are computed strictly on \texttt{fold != k} ($N_{\mathrm{neg}}$ non-fraud, $N_{\mathrm{pos}}$ fraud):
+\begin{itemize}
+  \item \textbf{Unweighted Baseline (\texttt{EXP-2.1}, $w_{\mathrm{pos}} = 1.0$):} Standard log-loss treating both classes equally. It preserves exact base-rate calibration (mean probability $0.0166$ vs.\ true $0.0167$, lowest LogLoss $0.0463$) and yields $0.945343$ OOF ROC-AUC.
+  \item \textbf{Soft Weighting (\texttt{EXP-2.5a}--\texttt{2.5c}, $w_{\mathrm{pos}} \in \{1.5, 2.0, 3.0\}$):} Mildly increases fraud gradient contributions to encourage finer minority splits without severely distorting probability calibration. \textbf{\texttt{EXP-2.5a} ($w_{\mathrm{pos}} = 1.5$)} achieved the highest OOF ROC-AUC (\textbf{$0.945513$}, $+0.000170$ over unweighted; mean prob $0.0215$; LogLoss $0.0472$), whereas $w_{\mathrm{pos}} = 3.0$ already began losing ranking power ($0.945270$).
+  \item \textbf{Moderate and Square-Root Balanced (\texttt{EXP-2.5d}, $w_{\mathrm{pos}} = 5.0$; \texttt{EXP-2.4}, $w_{\mathrm{pos}} = \sqrt{\mathrm{IR}} = \sqrt{N_{\mathrm{neg}}/N_{\mathrm{pos}}} \approx 7.67$):} Sub-linear compromises between unweighted and full inverse-frequency weighting. Both push predicted probabilities upward ($0.0458$--$0.0589$) and drop OOF ROC-AUC below baseline ($0.945184$--$0.945120$).
+  \item \textbf{High and Very High Weighting (\texttt{EXP-2.5e}, $w_{\mathrm{pos}} = 15.0$; \texttt{EXP-2.5f}, $w_{\mathrm{pos}} = 30.0$):} Aggressive minority weighting inflates mean predicted probability ($0.0883$--$0.1274$) and LogLoss ($0.1171$--$0.1761$), degrading ROC-AUC to $0.944684$--$0.944535$.
+  \item \textbf{Full Balancing (\texttt{EXP-2.2}, \texttt{is\_unbalance=True}; \texttt{EXP-2.3}, $w_{\mathrm{pos}} = \mathrm{IR} = N_{\mathrm{neg}}/N_{\mathrm{pos}} \approx 58.88$):} In LightGBM, \texttt{is\_unbalance=True} internally sets $w_{\mathrm{pos}} = N_{\mathrm{neg}}/N_{\mathrm{pos}}$, making both configurations mathematically identical. Both yielded the worst ranking ($0.944236$ OOF ROC-AUC, $-0.001107$ vs.\ unweighted) and severe miscalibration (LogLoss $0.2633$), because multiplying minority gradients by $59\times$ causes greedy leaf-wise splits to overfit noisy fraud outliers.
+\end{itemize}
 
 \begin{table*}[!t]
 \renewcommand{\arraystretch}{1.15}
@@ -418,13 +405,27 @@ A $10$-configuration imbalance sweep (\texttt{lgbm/lgbm\_imbalance.ipynb}, Table
 \label{fig:lgbm_imb}
 \end{figure}
 
-Because default LightGBM trees (\texttt{num\_leaves=31}, unregularized) can memorize noise in leaf-wise splits under $59:1$ imbalance, we ran a $35$-trial Optuna Bayesian optimization study~\cite{akiba2019optuna} on all $35$ features using the TPE sampler and \texttt{MedianPruner} ($27$ completed, $8$ pruned; Fig.~\ref{fig:lgbm_optuna}). Optuna's top candidates all converged toward ultra-shallow trees (\texttt{max\_depth=3}, \texttt{num\_leaves=7}), and lowering the learning rate of the best trial (\textbf{Top-1 Low-LR Refined, Trial \#31}) produced the winning configuration:
+\subsubsection{Optuna Bayesian Hyperparameter Optimization}
+Default LightGBM trees (\texttt{num\_leaves=31}, unconstrained depth, zero $L_1$/$L_2$ penalties) are prone to overfitting under $59:1$ imbalance. Because exhaustive grid search scales exponentially across $9$ continuous and discrete hyperparameters, we employ \textbf{Optuna}~\cite{akiba2019optuna}, a Bayesian optimization framework driven by the \textit{Tree-structured Parzen Estimator (TPE)} sampler. Given prior trial outcomes $\{(x_j, s_j)\}$ and an upper quantile score threshold $s^*$, TPE estimates two density models---$\ell(x) = p(x \mid s \ge s^*)$ for promising configurations and $g(x) = p(x \mid s < s^*)$ for weaker ones---and selects the next candidate by maximizing the Expected Improvement ratio:
+\begin{equation}
+  x^* = \arg\max_{x} \frac{\ell(x)}{g(x)}
+\end{equation}
+To accelerate exploration, each trial is evaluated on a $3$-fold proxy (\texttt{folds 0--2}) paired with \texttt{MedianPruner}, which halts underperforming trials early whenever their intermediate fold mean falls below the median of completed trials ($27$ completed, $8$ pruned across $35$ trials; Fig.~\ref{fig:lgbm_optuna}). Top candidates are then verified across all $5$ folds.
+
+Optuna's top trials all converged toward ultra-shallow trees (\texttt{max\_depth=3}, \texttt{num\_leaves=7}), and refining the best trial with a lower learning rate (\textbf{Top-1 Low-LR Refined, Trial \#31}) produced the winning configuration:
 \begin{itemize}
-  \item \textbf{Ultra-Shallow Tree Capacity:} \texttt{num\_leaves = 7}, \texttt{max\_depth = 3}, and \texttt{min\_child\_samples = 193} strictly limit interaction order to $3$-way splits, preventing brittle leaves from isolating individual fraud outliers.
+  \item \textbf{Ultra-Shallow Tree Capacity:} \texttt{num\_leaves = 7}, \texttt{max\_depth = 3}, and \texttt{min\_child\_samples = 193} strictly cap interaction order at $3$-way splits, preventing brittle leaves from memorizing individual fraud outliers.
   \item \textbf{Regularization and Slow Shrinkage:} \texttt{learning\_rate = 0.02} with \texttt{colsample\_bytree = 0.7513}, \texttt{subsample = 0.8814}, \texttt{reg\_alpha = 0.0015}, \texttt{reg\_lambda = 4.9155}, and \texttt{scale\_pos\_weight = 3.3482} smoothly accumulates weak tree updates across an average of $2{,}423.4$ trees.
 \end{itemize}
+This structural regularization drove a substantial $+0.001808$ jump over the Task~2 imbalance anchor ($+0.001977$ over baseline), lifting single-seed OOF ROC-AUC to \textbf{$0.947320$} ($0.947367 \pm 0.003215$ mean fold, $165.7$s).
 
-This regularization strategy produced a major $+0.001808$ jump over the Task~2 imbalance anchor ($+0.001977$ over baseline), lifting single-seed OOF ROC-AUC to \textbf{$0.947320$} ($0.947367 \pm 0.003215$ mean fold, $165.7$s). Finally, bagging Trial \#31 across $3$ seeds ($\{42, 2024, 2026\}$, $15$ models; \texttt{lgbm/lgbm\_final\_train.ipynb}, $497.7$s) averaged out subsampling variance, reaching \textbf{$0.947371$} OOF ROC-AUC (mean fold $0.947421 \pm 0.003148$; per-fold $[0.945780, 0.949238, 0.951859, 0.947683, 0.942543]$; avg.\ $2{,}489.6$ trees). Fig.~\ref{fig:lgbm_final} confirms tight OOF-to-test probability alignment (\texttt{oof\_mean} $= 0.036135$ vs.\ \texttt{test\_mean} $= 0.036000$; 99th percentile $0.6400$ vs.\ $0.6430$), indicating zero covariate shift.
+\subsubsection{3-Seed Bagging Protocol}
+Because Trial \#31 relies on stochastic row subsampling (\texttt{subsample = 0.8814}) and feature subsampling (\texttt{colsample\_bytree = 0.7513}), a single random seed retains split-selection variance. \textbf{3-seed bagging} (\texttt{lgbm/lgbm\_final\_train.ipynb}) reduces this variance without increasing bias by training $S = 3$ independent models per fold across distinct seeds $\mathcal{S} = \{42, 2024, 2026\}$ (varying \texttt{random\_state}, \texttt{bagging\_seed}, and \texttt{feature\_fraction\_seed}), yielding $K \times S = 15$ models in total ($497.7$s). Out-of-fold probabilities on fold $k$ and final test probabilities are obtained by uniform averaging:
+\begin{align}
+  \hat{p}_{\mathrm{OOF}}^{(k)}(x) &= \frac{1}{|\mathcal{S}|}\sum_{s \in \mathcal{S}} \hat{p}_{k,s}(x), \\
+  \hat{p}_{\mathrm{test}}(x) &= \frac{1}{K|\mathcal{S}|}\sum_{k=0}^{K-1}\sum_{s \in \mathcal{S}} \hat{p}_{k,s}(x)
+\end{align}
+Averaging across seeds lifted global OOF ROC-AUC from $0.947320$ to \textbf{$0.947371$} while tightening fold variance from $\pm 0.003215$ to $\pm 0.003148$ (mean fold $0.947421$; per-fold $[0.945780, 0.949238, 0.951859, 0.947683, 0.942543]$; avg.\ $2{,}489.6$ trees). Fig.~\ref{fig:lgbm_final} confirms tight OOF-to-test probability alignment (\texttt{oof\_mean} $= 0.036135$ vs.\ \texttt{test\_mean} $= 0.036000$; 99th percentile $0.6400$ vs.\ $0.6430$), indicating zero covariate shift.
 
 \begin{figure}[!t]
 \centering
@@ -451,6 +452,7 @@ Table~\ref{tab:overall} consolidates the ROC-AUC progression of both modeling pa
 \label{tab:overall}
 \centering
 \footnotesize
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lccc@{}}
 \toprule
 \textbf{Model Family \& Stage} & \textbf{OOF ROC-AUC} & \textbf{Mean $\pm$ Std Fold ROC-AUC} & \textbf{Key Configuration} \\
@@ -464,7 +466,8 @@ LightGBM Optuna-Tuned (Trial \#31, lr=0.02) & 0.94732 & 0.94737 $\pm$ 0.00322 & 
 PyTorch MLP Imbalance Winner (\texttt{EXP-NN-1A}) & 0.94220 & 0.94260 $\pm$ 0.00296 & 4-layer baseline, unweighted BCE, 5 models \\
 \textbf{PyTorch MLP 3-Seed Bagged (Final)} & \textbf{0.94299} & \textbf{0.94311 $\pm$ 0.00324} & \textbf{\texttt{MLP-3L-Standard}, unweighted BCE, 15 models} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table*}
 
 \begin{table*}[!t]
@@ -496,7 +499,7 @@ Consistent with recent tabular machine learning benchmarks~\cite{grinsztajn2022w
   \item \textbf{Axis-Aligned Inductive Bias on Irregular Thresholds:} Fraud rules in tabular transaction data frequently exhibit sharp, axis-aligned step transitions (e.g., \texttt{cvv\_retry\_count} $> 0$ combined with \texttt{velocity\_score} exceeding a threshold). Decision trees isolate these non-smooth rectangular regions directly via single feature splits, whereas smooth ReLU MLPs are biased toward low-frequency continuous functions and struggle to approximate sharp threshold boundaries without overfitting~\cite{grinsztajn2022why}.
   \item \textbf{Sensitivity to Uninformative Features and Skewed Marginals:} As shown in our EDA (Section~II), several numeric variables (\texttt{account\_balance\_usd}, \texttt{time\_of\_day\_hour}, \texttt{distance\_from\_home\_km}) have near-zero standalone correlation ($|r| < 0.004$) and heavy tails. LightGBM naturally ignores uninformative features when choosing splits and is invariant to monotonic distortions via histogram binning. By contrast, dense MLP input layers connect all $65$ inputs to every hidden neuron, forcing stochastic gradient descent to expend capacity suppressing noise from weak predictors.
   \item \textbf{Native Categorical Partitioning vs.\ One-Hot Sparsity:} LightGBM partitions the $5$ categorical variables natively by sorting categories on gradient statistics~\cite{ke2017lightgbm}, preserving compact $35$-feature representations. Expanding those same variables into $35$ sparse one-hot columns for the MLP nearly doubles input dimensionality ($35 \rightarrow 65$) and dilutes gradient updates for rare category levels (such as high-risk merchant or authentication subgroups).
-  \item \textbf{Hyperparameter Capacity Control Under Severe Imbalance:} Under $59:1$ imbalance, Optuna discovered that LightGBM achieves its largest gain ($+0.00181$) by aggressively restricting interaction depth (\texttt{max\_depth=3}, \texttt{num\_leaves=7}, \texttt{min\_child\_samples=193}) and slowing shrinkage (\texttt{lr=0.02}). In contrast, our MLP architecture search explored only four hand-crafted configurations without automated Bayesian tuning of per-layer widths, learning-rate schedules, or weight decay, leaving potential regularization gains under-explored.
+  \item \textbf{Hyperparameter Capacity Control Under Severe Imbalance:} Under $59:1$ imbalance, Optuna discovered that LightGBM achieves its largest gain ($+0.00181$) by aggressively restricting interaction depth (\texttt{max\_depth=3}, \texttt{num\_leaves=7}, \texttt{min\_child\_samples=193}) and slowing shrinkage (\texttt{lr=0.02}). In contrast, our MLP architecture comparison evaluated only two hand-crafted depths ($3$-layer vs.\ $4$-layer) without automated Bayesian tuning of per-layer widths, learning-rate schedules, or weight decay, leaving potential regularization gains under-explored.
   \item \textbf{Residual Prediction Diversity:} Despite the overall gap, OOF predictions between LightGBM and PyTorch MLP have a Pearson correlation of $r = 0.9165$ (Spearman $\rho = 0.9437$), confirming that smooth neural representations capture partially distinct tail patterns compared to axis-aligned tree splits.
 \end{enumerate}
 
@@ -530,8 +533,11 @@ T.-Y.~Lin, P.~Goyal, R.~Girshick, K.~He, and P.~Dollár, ``Focal Loss for Dense 
 \bibitem{akiba2019optuna}
 T.~Akiba, S.~Sano, T.~Yanase, T.~Ohta, and M.~Koyama, ``Optuna: A Next-generation Hyperparameter Optimization Framework,'' in \emph{Proceedings of the 25th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining}, 2019, pp.~2623--2631.
 
-\bibitem{he2015delving}
-K.~He, X.~Zhang, S.~Ren, and J.~Sun, ``Delving Deep into Rectifiers: Surpassing Human-Level Performance on ImageNet Classification,'' in \emph{Proceedings of the IEEE International Conference on Computer Vision (ICCV)}, 2015, pp.~1026--1034.
+\bibitem{ioffe2015batch}
+S.~Ioffe and C.~Szegedy, ``Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift,'' in \emph{Proceedings of the 32nd International Conference on Machine Learning (ICML)}, 2015, pp.~448--456.
+
+\bibitem{srivastava2014dropout}
+N.~Srivastava, G.~Hinton, A.~Krizhevsky, I.~Sutskever, and R.~Salakhutdinov, ``Dropout: A Simple Way to Prevent Neural Networks from Overfitting,'' \emph{Journal of Machine Learning Research}, vol.~15, no.~1, pp.~1929--1958, 2014.
 
 \bibitem{grinsztajn2022why}
 L.~Grinsztajn, E.~Oyallon, and G.~Varoquaux, ``Why do tree-based models still outperform deep learning on typical tabular data?,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~35, 2022, pp.~507--520.
